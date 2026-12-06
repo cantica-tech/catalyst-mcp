@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-06
+
+- `create_criterion` runs `catalyst init --yes`: since catalyst 0.132.0, `init` prints its proposal and exits 3
+  until `--yes`. Needs catalyst 0.132.0 or later; an older catalyst rejects `--yes`. No change to any tool's
+  interface.
+
 ## 0.4.2 — 2026-11-01
 
 - catalyst-users 0.11.0 (from 0.10.0): loopback issuers matched as one (`config.same_issuer`, `config.system_pointer`),
