@@ -67,7 +67,8 @@ class CatalystCli:
         agent: str | None = None,
         identity_issuer: str | None = None,
     ) -> str:
-        args = ["init", "--name", name, "--module", module]
+        # --yes: the caller's authorized create_criterion is the assent; catalyst >= 0.132.0 only proposes without it
+        args = ["init", "--yes", "--name", name, "--module", module]
         args += ["--identity-issuer", identity_issuer] if identity_issuer else []
         args += ["--kernel", str(kernel)] if kernel else []
         args += ["--module-dir", str(module_dir)] if module_dir else []
