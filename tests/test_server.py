@@ -417,3 +417,45 @@ async def test_a_catalyst_admin_creates_then_watches_as_its_admin(tmp_path: Path
     with pytest.raises(ToolError, match="needs the realm role catalyst-admin"):
         refusing = services(tmp_path, RoleMapping(directory))  # type: ignore[arg-type]
         await build(settings, refusing).call_tool("register_user", {"username": "x"})
+
+
+def test_from_settings_wires_the_gate_the_resolver_and_the_services(tmp_path: Path, monkeypatch) -> None:
+    """FR-000025, FR-000032: the gate is StdioOnly over RoleMapping(directory) unless other permissions are given
+    (DenyAll stays an explicit choice); stdio resolves the session's identity, HTTP the request's token; every
+    service is built over the same directory, gate and command line."""
+    from catalyst_users.config import Settings as UsersSettings
+
+    from catalyst_mcp.auth import SessionResolver, TokenResolver
+    from catalyst_mcp.criterion import CriterionService
+    from catalyst_mcp.templates import TemplateCatalog
+    from catalyst_mcp.watch import WatchManager
+
+    def built(transport: str, permissions: Any = None) -> Services:
+        settings = Settings(
+            transport=transport,  # type: ignore[arg-type]
+            projects_root=tmp_path / "projects",
+            catalyst_home=tmp_path / "home",
+        )
+        return Services.from_settings(
+            settings,
+            directory=Directory(),  # type: ignore[arg-type]
+            permissions=permissions,
+            cli=FakeCli(settings),  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(
+        "catalyst_mcp.services.config.load",
+        lambda overrides: UsersSettings(server_url="https://id.example.org", realm="r"),
+    )
+    stdio = built("stdio")
+    assert isinstance(stdio.gate.permissions, StdioOnly) and stdio.gate.permissions.transport == "stdio"
+    assert isinstance(stdio.gate.permissions.inner, RoleMapping)
+    assert stdio.gate.permissions.inner.directory is stdio.directory
+    assert isinstance(stdio.resolver, SessionResolver) and not stdio.over_http
+    assert isinstance(stdio.criteria, CriterionService) and isinstance(stdio.watches, WatchManager)
+    assert isinstance(stdio.templates, TemplateCatalog) and stdio.criteria.cli is stdio.cli
+    http = built("streamable-http")
+    assert isinstance(http.resolver, TokenResolver) and http.over_http
+    assert http.resolver.issuer == "https://id.example.org/realms/r"
+    deny = DenyAll()
+    assert built("stdio", deny).gate.permissions.inner is deny  # type: ignore[attr-defined]

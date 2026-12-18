@@ -104,3 +104,69 @@ def test_init_signs_through_the_setting_else_catalyst_users_issuer(
 
 def _no_settings(*_: object) -> None:
     raise NoSettingsError()
+
+
+# --- the criterion and catalog settings, and catalyst-users' version --------------------------------------------
+
+
+def test_the_criterion_settings_have_defaults_and_follow_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-000015: projects_root, criterion_module, criterion_module_dir, catalyst_kernel, catalyst_home and
+    criterion_agent, with their defaults, each set from its CATALYST_MCP_ variable."""
+    for name in ("PROJECTS_ROOT", "CRITERION_MODULE", "CRITERION_MODULE_DIR", "CATALYST_KERNEL", "CATALYST_HOME",
+                 "CRITERION_AGENT", "CATALYST_ROOT"):  # fmt: skip
+        monkeypatch.delenv(f"CATALYST_MCP_{name}", raising=False)
+    monkeypatch.setenv("CATALYST_HOME", str(tmp_path / "catalyst-home"))
+    default = Settings()
+    assert default.projects_root == Path.home() / "catalyst-mcp" / "projects"
+    assert default.criterion_module == "software-engineering" and default.criterion_agent is None
+    assert (default.criterion_module_dir, default.catalyst_kernel, default.catalyst_home) == (None, None, None)
+    assert default.criterion_home("c1").is_relative_to(tmp_path / "catalyst-home")
+    values = {
+        "PROJECTS_ROOT": tmp_path / "projects",
+        "CRITERION_MODULE": "knowledge-base",
+        "CRITERION_MODULE_DIR": tmp_path / "module",
+        "CATALYST_KERNEL": tmp_path / "kernel",
+        "CATALYST_HOME": tmp_path / "home",
+        "CRITERION_AGENT": "claude-code",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(f"CATALYST_MCP_{name}", str(value))
+    settings = Settings()
+    assert (settings.projects_root, settings.criterion_module) == (tmp_path / "projects", "knowledge-base")
+    assert (settings.criterion_module_dir, settings.catalyst_kernel) == (tmp_path / "module", tmp_path / "kernel")
+    assert (settings.catalyst_home, settings.criterion_agent) == (tmp_path / "home", "claude-code")
+    assert settings.criterion_home("c1").is_relative_to(tmp_path / "home")
+
+
+def test_no_templates_dir_is_the_shipped_catalog_inside_the_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FR-000024: `templates_dir` None is the catalog shipped in the package (src/catalyst_mcp/templates/catalog/,
+    so in the wheel), holding the blank template."""
+    import catalyst_mcp
+    from catalyst_mcp.templates import CATALOG, TemplateCatalog
+
+    monkeypatch.delenv("CATALYST_MCP_TEMPLATES_DIR", raising=False)
+    assert Settings().templates_dir is None
+    catalog = TemplateCatalog(Settings().templates_dir)
+    assert catalog.directory == CATALOG
+    assert CATALOG.is_relative_to(Path(catalyst_mcp.__file__).parent) and (CATALOG / "blank" / "1.0.0.json").is_file()
+
+
+def test_catalyst_users_is_pinned_at_a_release_with_update_user() -> None:
+    """FR-000041: the catalyst-users dependency is pinned to a release, at 0.8.0 or later (the first with
+    `update_user`), and the installed one has it."""
+    import re
+    import tomllib
+
+    from catalyst_users.admin import KeycloakAdmin
+    from catalyst_users.provider import Provider
+
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    [pin] = [d for d in project["dependencies"] if d.startswith("catalyst-users")]
+    found = re.fullmatch(
+        r"catalyst-users @ git\+https://github\.com/cantica-tech/catalyst-users@(\d+)\.(\d+)\.(\d+)", pin
+    )
+    assert found, pin
+    assert tuple(int(part) for part in found.groups()) >= (0, 8, 0)
+    assert callable(KeycloakAdmin.update_user) and hasattr(Provider, "directory")

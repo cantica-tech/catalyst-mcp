@@ -371,3 +371,96 @@ async def test_what_exists_as_another_criterion_is_refused(
     with pytest.raises(CriterionExistsError, match="exists and is not the repository of the criterion squat"):
         await service.create(await authorized("squat"), "squat", RULES, "alice")
     assert cli.verbs() == ["init", "journal"]  # only c2 was made
+
+
+# --- what each catalyst verb runs (FR-000013, FR-000036) -------------------------------------------------------
+
+
+@pytest.fixture
+def recording_catalyst(tmp_path: Path) -> tuple[list[str], Path]:
+    """A catalyst command that writes its arguments, one per line, to `args.txt` in the directory it runs in."""
+    script = tmp_path / "rec.py"
+    script.write_text("import sys, pathlib\npathlib.Path('args.txt').write_text('\\n'.join(sys.argv[1:]))\n")
+    return [sys.executable, str(script)], tmp_path
+
+
+async def test_each_verb_runs_its_catalyst_command_in_the_project(
+    recording_catalyst: tuple[list[str], Path], tmp_path: Path
+) -> None:
+    """FR-000013, FR-000036: `init` (always `--yes`, the identity issuer, kernel, module directory and agent when
+    given), `journal append` and `members add`, each run in the project."""
+    argv, _ = recording_catalyst
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cli = CatalystCli(argv)
+
+    def ran() -> list[str]:
+        return (repo / "args.txt").read_text().splitlines()
+
+    await cli.init(repo, "c1", "software-engineering")
+    assert ran() == ["init", "--yes", "--name", "c1", "--module", "software-engineering"]
+    await cli.init(
+        repo, "c1", "software-engineering", kernel=tmp_path / "k", module_dir=tmp_path / "m", agent="claude-code",
+        identity_issuer="https://id/realms/c",
+    )  # fmt: skip
+    assert ran() == [
+        "init", "--yes", "--name", "c1", "--module", "software-engineering", "--identity-issuer", "https://id/realms/c",
+        "--kernel", str(tmp_path / "k"), "--module-dir", str(tmp_path / "m"), "--agent", "claude-code",
+    ]  # fmt: skip
+    await cli.journal_append(repo, action="create", artifact="c1", tier="chore", intent="made", files=["a", "b"])
+    assert ran() == [
+        "journal", "append", "--command", "catalyst-mcp", "--action", "create", "--artifact", "c1",
+        "--tier", "chore", "--intent", "made", "--file", "a", "--file", "b",
+    ]  # fmt: skip
+    await cli.members_add(repo, "bob", "asked by alice")
+    assert ran() == ["members", "add", "bob", "--reason", "asked by alice"]
+
+
+async def test_a_command_runs_off_the_event_loop(tmp_path: Path) -> None:
+    """FR-000013: a slow catalyst command leaves the event loop free while it runs."""
+    import asyncio
+
+    slow = tmp_path / "slow.py"
+    slow.write_text("import time; time.sleep(0.5); print('done')\n")
+    ticks: list[int] = []
+
+    async def tick() -> None:
+        for i in range(5):
+            ticks.append(i)
+            await asyncio.sleep(0.05)
+
+    out, _ = await asyncio.gather(CatalystCli([sys.executable, str(slow)]).run(tmp_path), tick())
+    assert out == "done\n" and ticks == [0, 1, 2, 3, 4]
+
+
+async def test_create_signs_init_through_the_settings_issuer(
+    directory: FakeDirectory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-000036: the create gives `init` the signing issuer the settings resolve (the setting, else catalyst-users'
+    issuer), and none when neither is known, so catalyst decides."""
+    for issuer in ("https://id/realms/x", None):
+        settings = Settings(
+            catalyst_home=tmp_path / f"home-{bool(issuer)}", projects_root=tmp_path / f"p-{bool(issuer)}",
+            identity_issuer=issuer,
+        )  # fmt: skip
+        if issuer is None:  # neither the setting nor catalyst-users' settings
+            monkeypatch.setattr(Settings, "signing_issuer", lambda self: None)
+        recording = FakeCli(settings)
+        await CriterionService(recording, directory, settings).create(await authorized(), "c1", RULES, "alice")  # type: ignore[arg-type]
+        directory.groups.clear()
+        assert recording.calls[0][2][2]["identity_issuer"] == issuer
+
+
+def test_every_kept_schema_is_found_by_its_id_and_reports_every_error() -> None:
+    """FR-000038: V0 (the stub, unchanged) and V1 (with its own `$id`) are found by `$id`; an unknown `$id` is none;
+    a JsonSchema of either reports every error; the current schema is V1."""
+    from catalyst_mcp.criterion.schema import SCHEMAS, V0, JsonSchema, schema_named
+
+    assert set(SCHEMAS) == {V0["$id"], V1["$id"]} and V1["$id"].endswith("criterion-1.json")
+    assert StubSchema().id == V0["$id"] != V1["$id"]
+    for schema_id in SCHEMAS:
+        found = schema_named(schema_id)
+        assert isinstance(found, JsonSchema) and found.id == schema_id
+    assert schema_named("https://elsewhere/criterion-9.json") is None and schema_named(None) is None
+    assert len(JsonSchema(V0).validate({"id": "Bad/Name", "name": "", "rules": []})) == 3
+    assert current_schema().id == V1["$id"]
