@@ -24,11 +24,11 @@ import anyio
 from catalyst_mcp import log
 from catalyst_mcp.auth import Action, Actor, ActorResolver, AuthorizedAction, DeniedError, Gate, PinnedResolver
 from catalyst_mcp.criterion.catalyst_cli import CatalystCli, CatalystCliError
+from catalyst_mcp.pointer import read_pointer
 from catalyst_mcp.settings import Settings
 from catalyst_mcp.watch.diff import Change, Git, GitError
 from catalyst_mcp.watch.triggers import Mode, triggers
 
-POINTER = "catalyst.toml"
 SHOWN = 50  # paths and commits a record or a listing names at most
 
 Triggers = Callable[[Git, Mode, int, anyio.Event], AsyncIterator[frozenset[str]]]
@@ -263,8 +263,7 @@ async def _halt(watch: Watch) -> None:
 
 def _project_name(repo: Path) -> str | None:
     try:
-        with (repo / POINTER).open("rb") as fh:
-            name = tomllib.load(fh).get("project_name")
-    except (FileNotFoundError, tomllib.TOMLDecodeError):
+        name = read_pointer(repo).get("project_name")
+    except tomllib.TOMLDecodeError:
         return None
     return name if isinstance(name, str) else None

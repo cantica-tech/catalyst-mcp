@@ -282,3 +282,48 @@ def test_the_http_transport_needs_the_api_client_secret(monkeypatch: pytest.Monk
         Settings(keycloak_url="https://id.example.org", keycloak_api_client_secret=SecretStr("s3cret"))
     )
     assert verifier.cache_ttl == 30.0
+
+
+# --- the actor and catalyst-users' own acceptance --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("via", ["session", "system", "token"])
+def test_an_actor_carries_the_identity_and_how_it_was_resolved(via: str) -> None:
+    """FR-000007: issuer, subject, username, roles, grants, groups and administers, as the identity says, and how
+    the actor was resolved; the same person is the same issuer and subject, whatever their username."""
+    resolved = Actor.from_identity(ALICE, via)  # type: ignore[arg-type]
+    assert (resolved.issuer, resolved.subject, resolved.username, resolved.via) == (ISSUER, "sub-alice", "alice", via)
+    assert (resolved.roles, resolved.grants) == (("developer",), ("cmd:*",))
+    assert (resolved.groups, resolved.administers) == (("/criteria/c1/admins",), ("c1",))
+    assert resolved.same_identity(Actor.from_identity(replace(ALICE, username="alice2"), "token"))
+    assert not resolved.same_identity(Actor.from_identity(replace(ALICE, issuer="https://elsewhere"), via))  # type: ignore[arg-type]
+
+
+async def test_catalyst_users_acceptance_refuses_another_audience_or_an_expired_token(records) -> None:
+    """FR-000009: over catalyst-users' own `OIDCClient.accepts`, a token is accepted only when active, of this
+    issuer, for this service's API client and not expired; anything else is no access."""
+    from catalyst_users.config import Settings as UsersSettings
+    from catalyst_users.oidc import OIDCClient
+
+    now = 1_000_000_000.0
+    good = {"active": True, "iss": ISSUER, "aud": ["catalyst-api"], "sub": "sub-bob", "exp": now + 300}
+
+    class Introspected(OIDCClient):
+        claims: dict[str, Any] = good
+
+        def introspect(self, token: str) -> dict[str, Any]:
+            return self.claims
+
+    oidc = Introspected(UsersSettings(server_url="https://id.example.org"), clock=lambda: now)
+    verifier = CatalystUsersTokenVerifier(oidc, clock=lambda: now)
+    assert (await verifier.verify_token(JWT)) is not None
+    for refused in (
+        {**good, "aud": ["another-api"]},
+        {**good, "aud": None},
+        {**good, "exp": now - 1},
+        {**good, "iss": "https://id.example.org/realms/other"},
+        {**good, "active": False},
+    ):
+        oidc.claims = refused
+        assert await CatalystUsersTokenVerifier(oidc, clock=lambda: now).verify_token(JWT) is None, refused
+    assert [r["event"] for r in records()] == ["token.refused"] * 5

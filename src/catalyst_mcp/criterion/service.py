@@ -12,7 +12,6 @@ import asyncio
 import json
 import logging
 import shutil
-import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +22,9 @@ from catalyst_mcp.auth import Action, AuthorizedAction
 from catalyst_mcp.criterion.catalyst_cli import CatalystCli
 from catalyst_mcp.criterion.schema import CriterionSchema, current_schema, schema_named
 from catalyst_mcp.iam import IdentityDirectory
+from catalyst_mcp.pointer import POINTER, read_pointer
 from catalyst_mcp.settings import Settings
 
-POINTER = "catalyst.toml"
 RULES_FILE = Path("catalyst-mcp") / "criterion.json"  # in the criterion; the project sees it as .criterion/<path>
 
 
@@ -64,14 +63,6 @@ class CriterionPartialError(Exception):
             f"criterion {criterion_id} made ({', '.join(made) or 'nothing new'}), but not its members "
             f"{', '.join(remaining)}: {cause}; repeat the create to add them"
         )
-
-
-def _read_toml(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("rb") as fh:
-            return tomllib.load(fh)
-    except FileNotFoundError:
-        return {}
 
 
 class CriterionService:
@@ -128,7 +119,7 @@ class CriterionService:
         document = {"id": name, "name": name, "rules": rules}
         home = self.settings.criterion_home(name)
         self._validate(document, owner, users, home)
-        pointer = _read_toml(repo / POINTER)
+        pointer = read_pointer(repo)
         if users and pointer.get("share") != "serve":
             raise InvalidCriterionError(
                 [f"users: {name} is not served through catalyst serve, so it has admins only; add members once it is"]

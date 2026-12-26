@@ -255,3 +255,64 @@ def test_from_settings_passes_the_pointer_and_the_overrides(monkeypatch: pytest.
     assert seen == {}  # nothing is read before the first call
     assert directory.provider() == ("provider", {"provider": "keycloak"})
     assert seen == {"overrides": {"server_url": "https://id.example.org"}, "pointer_file": "/etc/catalyst/pointer.json"}
+
+
+# --- catalyst-users' own refusals (FR-000006) --------------------------------------------------------------------
+
+CALLER_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJib2IifQ.c2lnbmF0dXJl"
+
+
+class RefusingProvider:
+    """A provider whose directory is catalyst-users' real admin client, answered by `status` for every call."""
+
+    def __init__(self, status: int, body: dict[str, Any] | None = None) -> None:
+        self.status, self.body = status, body
+
+    def directory(self, system: bool = False) -> Any:
+        import json
+
+        from catalyst_users.admin import KeycloakAdmin
+        from catalyst_users.config import Settings as UsersSettings
+        from catalyst_users.http import Http, Response
+
+        def transport(request: Any, timeout: float) -> Response:
+            assert request.headers["Authorization"] == f"Bearer {CALLER_TOKEN}"  # the token was sent
+            return Response(self.status, {}, json.dumps(self.body).encode() if self.body is not None else b"")
+
+        settings = UsersSettings(server_url="https://id.example.org")
+        return KeycloakAdmin(settings, lambda: CALLER_TOKEN, Http(transport))
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "kind", "said"),
+    [
+        (401, None, IamError, "not allowed"),
+        (403, {"error": "forbidden"}, IamError, "not allowed"),
+        (404, None, IamNotFoundError, "not found"),
+        (409, {"errorMessage": "User exists with same username"}, IamConflictError, "already exists"),
+        (500, {"errorMessage": "unknown_error"}, IamError, "refused the change (HTTP 500) unknown_error"),
+    ],
+)
+async def test_a_refusal_names_the_operation_keeps_not_found_apart_and_carries_no_token(
+    status: int, body: dict[str, Any] | None, kind: type[IamError], said: str
+) -> None:
+    """FR-000006: catalyst-users' real admin client, refused: an `IamError` naming the operation, `IamNotFoundError`
+    for a 404 (and `IamConflictError` for a 409), and never the caller's token, which was sent."""
+    directory = CatalystUsersDirectory(lambda: RefusingProvider(status, body))  # type: ignore[arg-type,return-value]
+    with pytest.raises(IamError) as caught:
+        await directory.get_user("bob")
+    assert type(caught.value) is kind and caught.value.operation == "get_user" and caught.value.status == status
+    assert str(caught.value).startswith("get_user: ") and said in str(caught.value)
+    assert CALLER_TOKEN not in str(caught.value) and CALLER_TOKEN not in repr(caught.value.args)
+
+
+async def test_a_token_the_provider_echoes_never_reaches_the_error() -> None:
+    """BUG-000088, FR-000006: a provider that puts the caller's bearer token in its error text still gives an
+    `IamError` naming the operation and the refusal, with the token redacted."""
+    echoing = RefusingProvider(500, {"errorMessage": f"bad header Bearer {CALLER_TOKEN}, raw {CALLER_TOKEN}"})
+    directory = CatalystUsersDirectory(lambda: echoing)  # type: ignore[arg-type,return-value]
+    with pytest.raises(IamError) as caught:
+        await directory.get_user("bob")
+    assert str(caught.value).startswith("get_user: the directory refused the change (HTTP 500) bad header Bearer ")
+    assert CALLER_TOKEN not in str(caught.value) and "[redacted]" in str(caught.value)
+    assert CALLER_TOKEN not in repr(caught.value.args)

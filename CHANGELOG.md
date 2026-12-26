@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-26
+
+- `catalyst.toml` is read flat or in sections (catalyst's REQ-000143): `start_watch`, `create_criterion` and
+  `create_criterion_from_repo` find the project's name and whether its criterion is served in either layout.
+- An error from the identity provider no longer shows a token the provider echoed in it (BUG-000088).
+- Python 3.13 or later is needed (3.11 before). CI also tests 3.15.
+
 ## 0.5.0 — 2026-12-06
 
 - `create_criterion` runs `catalyst init --yes`: since catalyst 0.132.0, `init` prints its proposal and exits 3

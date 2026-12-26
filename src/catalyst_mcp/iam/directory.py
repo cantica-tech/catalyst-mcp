@@ -11,6 +11,8 @@ from typing import Any, Protocol
 
 from catalyst_users.provider import Whoami as Identity
 
+from catalyst_mcp import log
+
 __all__ = [
     "IamConflictError",
     "IamError",
@@ -45,12 +47,13 @@ class Role:
 
 
 class IamError(Exception):
-    """A directory operation that failed. The message names the operation and never carries a token."""
+    """A directory operation that failed. The message names the operation and never carries a token: the
+    provider's text is redacted, since a provider may echo the caller's bearer token in it (BUG-000088)."""
 
     def __init__(self, operation: str, message: str, status: int | None = None) -> None:
         self.operation = operation
         self.status = status
-        super().__init__(f"{operation}: {message}")
+        super().__init__(f"{operation}: {log.redact(message)}")
 
 
 class IamNotLoggedInError(IamError):
