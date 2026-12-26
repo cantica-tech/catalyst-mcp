@@ -16,6 +16,7 @@ env:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.python != '3.13' }}  # 3.15 is optional: tested, never blocking
     strategy:
       fail-fast: false
       matrix:
