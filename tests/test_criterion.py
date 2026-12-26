@@ -292,11 +292,14 @@ async def test_members_are_refused_for_a_criterion_not_served(service: Criterion
     assert cli.calls == []
 
 
+@pytest.mark.parametrize(
+    "toml", ['project_name = "served"\nshare = "serve"\n', '[project]\nname = "served"\n[criterion]\nshare = "serve"\n']
+)
 async def test_members_of_a_served_criterion_go_through_catalyst(
-    service: CriterionService, cli: FakeCli, directory: FakeDirectory, tmp_path: Path
+    service: CriterionService, cli: FakeCli, directory: FakeDirectory, tmp_path: Path, toml: str
 ) -> None:
     repo = git_repo(tmp_path / "served")
-    (repo / "catalyst.toml").write_text('project_name = "served"\nshare = "serve"\n')
+    (repo / "catalyst.toml").write_text(toml)
     directory.groups["served"] = ["alice"]
     directory.members["served"] = ["carol"]
     made = await service.create_from_repo(await authorized("served"), repo, "served", ["bob", "carol"])
@@ -359,9 +362,10 @@ async def test_what_exists_as_another_criterion_is_refused(
         await service.create(await authorized("c2"), "c2", {"branches": ["main"]}, "alice")
 
     repo = git_repo(tmp_path / "app")
-    (repo / "catalyst.toml").write_text('project_name = "elsewhere"\n')
-    with pytest.raises(CriterionExistsError, match="governed by the criterion elsewhere"):
-        await service.create_from_repo(await authorized("app"), repo, "app")
+    for toml in ('project_name = "elsewhere"\n', '[project]\nname = "elsewhere"\n'):
+        (repo / "catalyst.toml").write_text(toml)
+        with pytest.raises(CriterionExistsError, match="governed by the criterion elsewhere"):
+            await service.create_from_repo(await authorized("app"), repo, "app")
 
     settings.criterion_home("taken").mkdir(parents=True)
     with pytest.raises(CriterionExistsError, match="the name taken is taken on this machine"):

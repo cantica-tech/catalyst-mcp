@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `catalyst.toml` is read flat or in sections (catalyst's REQ-000143): `start_watch`, `create_criterion` and
+  `create_criterion_from_repo` find the project's name and whether its criterion is served in either layout.
+
 ## 0.5.0 — 2026-12-06
 
 - `create_criterion` runs `catalyst init --yes`: since catalyst 0.132.0, `init` prints its proposal and exits 3

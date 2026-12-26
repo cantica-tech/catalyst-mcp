@@ -133,6 +133,16 @@ async def test_only_a_repository_governed_by_the_criterion_is_watched(repo: Path
     assert watches.list() == []
 
 
+async def test_a_repository_whose_file_is_in_sections_is_watched(repo: Path) -> None:
+    (repo / "catalyst.toml").write_text('[project]\nname = "c1"\n')
+    watches = manager(FakeCli(repo))
+    with pytest.raises(WatchRefusedError, match="governed by criterion c1, not by c2"):
+        await watches.start(await authorized(Action.WATCH_START, "c2"), repo, "c2")
+    watch, started = await watches.start(await authorized(Action.WATCH_START), repo, "c1")
+    assert started and watch.criterion_id == "c1"
+    await watches.stop(await authorized(Action.WATCH_STOP), "c1")
+
+
 async def test_a_watch_is_started_once_and_stopped_with_its_authorization(repo: Path, records) -> None:
     watches = manager(FakeCli(repo))
     watch, started = await watches.start(await authorized(Action.WATCH_START), repo, "c1")
