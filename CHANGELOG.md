@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-27
+
+- **Breaking:** `catalyst.toml` in catalyst's old layout, without sections, is no longer read (catalyst's REQ-000147).
+  `start_watch`, `create_criterion` and `create_criterion_from_repo` refuse the project and name the command that
+  converts the file.
+
 ## 0.6.0 — 2026-12-26
 
 - `catalyst.toml` is read flat or in sections (catalyst's REQ-000143): `start_watch`, `create_criterion` and

@@ -52,7 +52,7 @@ class FakeCli:
 
     async def init(self, repo: Path, name: str, module: str, **options: Any) -> str:
         self._call("init", repo, name, module, options)
-        (repo / "catalyst.toml").write_text(f'project_name = "{name}"\nmodule = "{module}"\n')
+        (repo / "catalyst.toml").write_text(f'[project]\nname = "{name}"\n[catalyst]\nmodule = "{module}"\n')
         home = self.settings.criterion_home(name)
         home.mkdir(parents=True)
         (home / "README.md").write_text("criterion")
@@ -292,14 +292,11 @@ async def test_members_are_refused_for_a_criterion_not_served(service: Criterion
     assert cli.calls == []
 
 
-@pytest.mark.parametrize(
-    "toml", ['project_name = "served"\nshare = "serve"\n', '[project]\nname = "served"\n[criterion]\nshare = "serve"\n']
-)
 async def test_members_of_a_served_criterion_go_through_catalyst(
-    service: CriterionService, cli: FakeCli, directory: FakeDirectory, tmp_path: Path, toml: str
+    service: CriterionService, cli: FakeCli, directory: FakeDirectory, tmp_path: Path
 ) -> None:
     repo = git_repo(tmp_path / "served")
-    (repo / "catalyst.toml").write_text(toml)
+    (repo / "catalyst.toml").write_text('[project]\nname = "served"\n[criterion]\nshare = "serve"\n')
     directory.groups["served"] = ["alice"]
     directory.members["served"] = ["carol"]
     made = await service.create_from_repo(await authorized("served"), repo, "served", ["bob", "carol"])
@@ -311,7 +308,7 @@ async def test_a_member_that_fails_leaves_a_criterion_to_complete(
     service: CriterionService, cli: FakeCli, directory: FakeDirectory, tmp_path: Path
 ) -> None:
     repo = git_repo(tmp_path / "served")
-    (repo / "catalyst.toml").write_text('project_name = "served"\nshare = "serve"\n')
+    (repo / "catalyst.toml").write_text('[project]\nname = "served"\n[criterion]\nshare = "serve"\n')
     cli.fail["members"] = CatalystCliError("members", 1, "the server is down")
     with pytest.raises(CriterionPartialError, match=r"not its members bob: .*repeat the create") as err:
         await service.create_from_repo(await authorized("served"), repo, "served", ["bob"])
@@ -338,7 +335,7 @@ async def test_a_failure_keeps_what_this_create_did_not_make(
     service: CriterionService, cli: FakeCli, directory: FakeDirectory, settings: Settings, tmp_path: Path
 ) -> None:
     repo = git_repo(tmp_path / "app")
-    (repo / "catalyst.toml").write_text('project_name = "app"\n')
+    (repo / "catalyst.toml").write_text('[project]\nname = "app"\n')
     home = settings.criterion_home("app")
     home.mkdir(parents=True)
     directory.fail = IamError("add_criterion", "unreachable")
@@ -362,9 +359,12 @@ async def test_what_exists_as_another_criterion_is_refused(
         await service.create(await authorized("c2"), "c2", {"branches": ["main"]}, "alice")
 
     repo = git_repo(tmp_path / "app")
-    for toml in ('project_name = "elsewhere"\n', '[project]\nname = "elsewhere"\n'):
+    for toml, why in (
+        ('[project]\nname = "elsewhere"\n', "governed by the criterion elsewhere"),
+        ('project_name = "app"\n', "catalyst migrate --apply --sections"),  # the old layout, even of this criterion
+    ):
         (repo / "catalyst.toml").write_text(toml)
-        with pytest.raises(CriterionExistsError, match="governed by the criterion elsewhere"):
+        with pytest.raises(CriterionExistsError, match=why):
             await service.create_from_repo(await authorized("app"), repo, "app")
 
     settings.criterion_home("taken").mkdir(parents=True)
