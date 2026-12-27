@@ -323,7 +323,7 @@ async def test_a_watch_starts_through_its_tool_and_stops_with_the_server(tmp_pat
     repo = tmp_path / "proj"
     repo.mkdir()
     git(repo, "init", "-q")
-    (repo / "catalyst.toml").write_text('project_name = "c1"\n')
+    (repo / "catalyst.toml").write_text('[project]\nname = "c1"\n')
     shared = services(tmp_path)
     app = build(shared.settings, shared)
     started = await call(app, "start_watch", {"repo_path": str(repo), "criterion_id": "c1"})

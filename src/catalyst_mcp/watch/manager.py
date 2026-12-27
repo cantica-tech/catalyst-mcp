@@ -24,7 +24,7 @@ import anyio
 from catalyst_mcp import log
 from catalyst_mcp.auth import Action, Actor, ActorResolver, AuthorizedAction, DeniedError, Gate, PinnedResolver
 from catalyst_mcp.criterion.catalyst_cli import CatalystCli, CatalystCliError
-from catalyst_mcp.pointer import read_pointer
+from catalyst_mcp.pointer import OldLayoutError, project_name, read_pointer
 from catalyst_mcp.settings import Settings
 from catalyst_mcp.watch.diff import Change, Git, GitError
 from catalyst_mcp.watch.triggers import Mode, triggers
@@ -262,8 +262,10 @@ async def _halt(watch: Watch) -> None:
 
 
 def _project_name(repo: Path) -> str | None:
+    """The criterion `repo` names, None when it names none; `WatchRefusedError` when its file is in the old layout."""
     try:
-        name = read_pointer(repo).get("project_name")
+        return project_name(read_pointer(repo))
     except tomllib.TOMLDecodeError:
         return None
-    return name if isinstance(name, str) else None
+    except OldLayoutError as exc:
+        raise WatchRefusedError(str(exc)) from exc

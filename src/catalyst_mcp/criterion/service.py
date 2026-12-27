@@ -22,7 +22,7 @@ from catalyst_mcp.auth import Action, AuthorizedAction
 from catalyst_mcp.criterion.catalyst_cli import CatalystCli
 from catalyst_mcp.criterion.schema import CriterionSchema, current_schema, schema_named
 from catalyst_mcp.iam import IdentityDirectory
-from catalyst_mcp.pointer import POINTER, read_pointer
+from catalyst_mcp.pointer import POINTER, OldLayoutError, is_served, project_name, read_pointer
 from catalyst_mcp.settings import Settings
 
 RULES_FILE = Path("catalyst-mcp") / "criterion.json"  # in the criterion; the project sees it as .criterion/<path>
@@ -119,8 +119,11 @@ class CriterionService:
         document = {"id": name, "name": name, "rules": rules}
         home = self.settings.criterion_home(name)
         self._validate(document, owner, users, home)
-        pointer = read_pointer(repo)
-        if users and pointer.get("share") != "serve":
+        try:
+            pointer = read_pointer(repo)
+        except OldLayoutError as exc:
+            raise CriterionExistsError(str(exc)) from exc
+        if users and not is_served(pointer):
             raise InvalidCriterionError(
                 [f"users: {name} is not served through catalyst serve, so it has admins only; add members once it is"]
             )
@@ -194,8 +197,8 @@ class CriterionService:
     ) -> tuple[dict[str, Any] | None, bool]:
         """What already exists of this criterion: the kept rules, if any, and whether its group does;
         `CriterionExistsError` when what exists is not this criterion, or not with this owner and these rules."""
-        if pointer and pointer.get("project_name") != name:
-            raise CriterionExistsError(f"{repo} is governed by the criterion {pointer.get('project_name')}")
+        if pointer and project_name(pointer) != name:
+            raise CriterionExistsError(f"{repo} is governed by the criterion {project_name(pointer)}")
         if new_repo and repo.exists() and not pointer:
             raise CriterionExistsError(f"{repo} exists and is not the repository of the criterion {name}")
         if not pointer and home.exists():

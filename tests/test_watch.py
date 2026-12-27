@@ -74,7 +74,7 @@ def repo(tmp_path: Path) -> Path:
     path = tmp_path / "proj"
     path.mkdir()
     git(path, "init", "-q", "-b", "main")
-    (path / "catalyst.toml").write_text('project_name = "c1"\n')
+    (path / "catalyst.toml").write_text('[project]\nname = "c1"\n')
     (path / ".gitignore").write_text("build/\n")
     git(path, "add", ".")
     git(path, "commit", "-q", "-m", "chore: catalyst")
@@ -259,6 +259,12 @@ async def test_an_update_needs_the_criterion_update_authorization(repo: Path) ->
     await watches.aclose()
 
 
+async def test_a_project_in_the_old_layout_is_refused_with_what_converts_it(repo: Path) -> None:
+    (repo / "catalyst.toml").write_text('project_name = "c1"\n')
+    with pytest.raises(WatchRefusedError, match="catalyst migrate --apply --sections"):
+        await manager(FakeCli(repo)).start(await authorized(Action.WATCH_START), repo, "c1", "commit")
+
+
 # --- file-change triggers (mcp-WATCH-000003) -------------------------------------------------------------------
 
 
@@ -268,7 +274,7 @@ async def test_a_file_change_refreshes_the_diff_and_writes_nothing(repo: Path, r
     watch, _ = await watches.start(await authorized(Action.WATCH_START), repo, "c1", "file_change")
     assert watch.diff == []
     (repo / "draft.py").write_text("x")
-    (repo / "catalyst.toml").write_text('project_name = "c1"\n# edited\n')
+    (repo / "catalyst.toml").write_text('[project]\nname = "c1"\n# edited\n')
     (repo / "build").mkdir()
     (repo / "build" / "out.bin").write_text("ignored")
     result = await watches.trigger(watch, {"draft.py"})
